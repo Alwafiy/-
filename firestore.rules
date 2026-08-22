@@ -1,22 +1,34 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
 
     match /users/{uid} {
       allow read: if signedIn();
-      allow create: if isOwner(uid) && request.resource.data.uid == request.auth.uid;
-      allow update: if isOwner(uid) && resource.data.uid == request.auth.uid && request.resource.data.uid == request.auth.uid;
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if isOwner(uid)
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid;
       allow delete: if false;
     }
 
     match /chats/{chatId} {
-      allow read: if signedIn() && chatId.matches('(^|_)' + request.auth.uid + '(_|$)');
+      allow read: if signedIn()
+        && chatId.matches('(^|_)' + request.auth.uid + '(_|$)');
       allow create, update, delete: if false;
 
       match /messages/{messageId} {
-        allow read: if signedIn() && chatId.matches('(^|_)' + request.auth.uid + '(_|$)');
+        allow read: if signedIn()
+          && chatId.matches('(^|_)' + request.auth.uid + '(_|$)');
+
         allow create: if signedIn()
           && chatId.matches('(^|_)' + request.auth.uid + '(_|$)')
           && request.resource.data.senderId == request.auth.uid
@@ -24,6 +36,7 @@ service cloud.firestore {
           && request.resource.data.text is string
           && request.resource.data.text.size() > 0
           && request.resource.data.text.size() <= 4000;
+
         allow update, delete: if false;
       }
     }
