@@ -1,25 +1,148 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Search, MoreVertical, Paperclip, Smile, Send, Mic, Phone, Video, ArrowRight, User, CheckCheck, Loader2 } from "lucide-react";
-import { collection, doc, getDoc, onSnapshot, orderBy, query, setDoc, addDoc, serverTimestamp } from "firebase/firestore";
-import { onAuthStateChanged, signInAnonymously } from "firebase/auth";
-import { auth, db } from "./firebase";
-import "./App.css";
+import React, { useEffect, useState } from "react";
+import { Send, User, MessageCircle } from "lucide-react";
+import { collection, doc, onSnapshot, setDoc, addDoc, serverTimestamp, query, orderBy } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth, db, ensureAnonymousLogin } from "./firebase";
 
 const APP_NAME = "واتس الوافي";
-const AVATAR = "https://api.dicebear.com/9.x/avataaars/svg?seed=";
-const chatId = (a,b) => [a,b].sort().join("_");
-const time = t => { if(!t) return ""; const d=typeof t.toDate==="function"?t.toDate():new Date(t); return d.toLocaleTimeString("ar-EG",{hour:"2-digit",minute:"2-digit"}); };
+const avatar = (uid) => `https://api.dicebear.com/9.x/avataaars/svg?seed=${encodeURIComponent(uid)}`;
+const makeChatId = (a, b) => [a, b].sort().join("_");
 
-export default function App(){
- const [user,setUser]=useState(null),[authReady,setAuthReady]=useState(false),[profile,setProfile]=useState(null),[users,setUsers]=useState([]),[activeChat,setActiveChat]=useState(null),[messages,setMessages]=useState([]),[newMessage,setNewMessage]=useState(""),[search,setSearch]=useState(""),[mobileOpen,setMobileOpen]=useState(false),[loadingProfile,setLoadingProfile]=useState(true),[sending,setSending]=useState(false),[error,setError]=useState(""); const endRef=useRef(null);
- useEffect(()=>onAuthStateChanged(auth,async u=>{try{if(!u) await signInAnonymously(auth);else{setUser(u);setAuthReady(true)}}catch(e){setError("تعذر تسجيل الدخول. فعّل Anonymous Authentication في Firebase.");setAuthReady(true)}}),[]);
- useEffect(()=>{if(!user)return;(async()=>{try{const s=await getDoc(doc(db,"users",user.uid));setProfile(s.exists()?s.data():null)}catch(e){setError("تعذر الوصول إلى Firestore.")}finally{setLoadingProfile(false)}})()},[user]);
- useEffect(()=>{if(!user||!profile)return;return onSnapshot(collection(db,"users"),s=>setUsers(s.docs.map(d=>d.data()).filter(u=>u.uid!==user.uid)),()=>setError("تعذر تحميل المستخدمين. تحقق من قواعد Firestore."))},[user,profile]);
- useEffect(()=>{if(!user||!activeChat){setMessages([]);return}const ref=collection(db,"chats",chatId(user.uid,activeChat.uid),"messages");return onSnapshot(query(ref,orderBy("timestamp","asc")),s=>{setMessages(s.docs.map(d=>({id:d.id,...d.data()})));setTimeout(()=>endRef.current?.scrollIntoView({behavior:"smooth"}),50)},()=>setError("تعذر تحميل الرسائل. تحقق من قواعد Firestore."))},[user,activeChat]);
- async function createProfile(e){e.preventDefault();if(!user)return;const name=String(new FormData(e.currentTarget).get("name")||"").trim();if(name.length<2)return;try{const data={uid:user.uid,name,avatar:AVATAR+encodeURIComponent(user.uid),createdAt:serverTimestamp(),lastSeen:serverTimestamp()};await setDoc(doc(db,"users",user.uid),data);setProfile({...data,avatar:AVATAR+encodeURIComponent(user.uid)});setError("")}catch(e){setError("تعذر إنشاء الملف الشخصي. تحقق من قواعد Firestore.")}}
- async function sendMessage(e){e?.preventDefault();if(!user||!activeChat||!newMessage.trim()||sending)return;const text=newMessage.trim();setNewMessage("");setSending(true);try{await addDoc(collection(db,"chats",chatId(user.uid,activeChat.uid),"messages"),{text,senderId:user.uid,receiverId:activeChat.uid,timestamp:serverTimestamp()})}catch(e){setNewMessage(text);setError("تعذر إرسال الرسالة.")}finally{setSending(false)}}
- if(!authReady||loadingProfile)return <div className="loading-screen" dir="rtl"><Loader2 className="spin" size={50}/><h2>جاري الاتصال بـ {APP_NAME}...</h2></div>;
- if(!profile)return <div className="profile-screen" dir="rtl"><div className="profile-card"><div className="profile-logo"><User size={42}/></div><h1>مرحبًا بك في {APP_NAME}</h1><p>أنشئ ملفك الشخصي للبدء بالمراسلة.</p>{error&&<div className="error-box">{error}</div>}<form onSubmit={createProfile}><input name="name" placeholder="اكتب اسمك هنا..." maxLength="40" required/><button type="submit">دخول</button></form></div></div>;
- const filtered=users.filter(u=>String(u.name||"").toLowerCase().includes(search.toLowerCase()));
- return <div className="app" dir="rtl"><aside className={`sidebar ${mobileOpen?"mobile-hidden":""}`}><header className="sidebar-header"><div className="my-profile"><img src={profile.avatar} alt={profile.name}/><div><strong>{profile.name}</strong><small>متصل الآن</small></div></div><div className="header-actions"><button><User size={21}/></button><button><MoreVertical size={21}/></button></div></header><div className="search-area"><div className="search-box"><Search size={19}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="بحث أو بدء دردشة جديدة"/></div></div><div className="contacts">{filtered.length===0?<div className="empty-state"><User size={45}/><p>{search?"لا توجد نتائج للبحث.":"لا يوجد مستخدمون آخرون حاليًا."}</p><small>افتح {APP_NAME} في جهاز آخر أو أرسله لصديق للبدء.</small></div>:filtered.map(u=><button className={`contact ${activeChat?.uid===u.uid?"active":""}`} key={u.uid} onClick={()=>{setActiveChat(u);setMobileOpen(true)}}><img src={u.avatar} alt={u.name}/><div className="contact-info"><div className="contact-title"><strong>{u.name}</strong><span>متصل</span></div><p>انقر لبدء المراسلة</p></div></button>)}</div></aside><main className={`chat ${!mobileOpen?"mobile-chat-hidden":""}`}>{!activeChat?<div className="welcome"><div className="welcome-icon"><Send size={55}/></div><h1>{APP_NAME}</h1><p>تطبيق مراسلة عربي بسيط وآمن باستخدام Firebase.</p><div className="security-note">🔒 الرسائل مرتبطة بالمستخدمين.</div></div>:<><header className="chat-header"><div className="chat-user"><button className="mobile-back" onClick={()=>setMobileOpen(false)}><ArrowRight size={23}/></button><img src={activeChat.avatar} alt={activeChat.name}/><div><strong>{activeChat.name}</strong><small>متصل الآن</small></div></div><div className="chat-actions"><button><Video size={20}/></button><button><Phone size={20}/></button><button><Search size={20}/></button><button><MoreVertical size={20}/></button></div></header>{error&&<div className="floating-error">{error}<button onClick={()=>setError("")}>×</button></div>}<section className="messages">{messages.length===0?<div className="chat-notice">ابدأ المحادثة مع {activeChat.name}</div>:messages.map(m=>{const mine=m.senderId===user.uid;return <div key={m.id} className={`message-row ${mine?"mine":"theirs"}`}><div className={`message ${mine?"mine":"theirs"}`}><div>{m.text}</div><div className="message-meta"><span>{time(m.timestamp)}</span>{mine&&<CheckCheck size={14}/>}</div></div></div>})}<div ref={endRef}/></section><form className="message-input-area" onSubmit={sendMessage}><button type="button" onClick={()=>setNewMessage(v=>`${v} 🙂`)}><Smile size={23}/></button><button type="button" className="attachment-button"><Paperclip size={22}/></button><input value={newMessage} onChange={e=>setNewMessage(e.target.value)} placeholder="اكتب رسالة..." maxLength={4000}/>{newMessage.trim()?<button type="submit" className="send-button" disabled={sending}>{sending?<Loader2 className="spin" size={20}/>:<Send size={20}/>}</button>:<button type="button"><Mic size={23}/></button>}</form></>}</main></div>;
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [profile, setProfile] = useState(null);
+  const [name, setName] = useState("");
+  const [users, setUsers] = useState([]);
+  const [active, setActive] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [text, setText] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (current) => {
+      try {
+        if (current) {
+          setUser(current);
+          setReady(true);
+        } else {
+          const logged = await ensureAnonymousLogin();
+          setUser(logged);
+          setReady(true);
+        }
+      } catch (err) {
+        console.error(err);
+        setError("تعذر الاتصال بـ Firebase. تأكد من إعداد متغيرات Firebase في Netlify.");
+        setReady(true);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    return onSnapshot(doc(db, "users", user.uid), (snap) => {
+      setProfile(snap.exists() ? snap.data() : null);
+    }, (err) => {
+      console.error(err);
+      setError("تعذر قراءة ملف المستخدم من Firestore.");
+    });
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !profile) return;
+    return onSnapshot(collection(db, "users"), (snap) => {
+      setUsers(snap.docs.map((d) => d.data()).filter((u) => u.uid !== user.uid));
+    }, (err) => {
+      console.error(err);
+      setError("تعذر تحميل المستخدمين. تحقق من قواعد Firestore.");
+    });
+  }, [user, profile]);
+
+  useEffect(() => {
+    if (!user || !active) return;
+    const ref = collection(db, "chats", makeChatId(user.uid, active.uid), "messages");
+    return onSnapshot(query(ref, orderBy("timestamp", "asc")), (snap) => {
+      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    }, (err) => {
+      console.error(err);
+      setError("تعذر تحميل الرسائل. تحقق من قواعد Firestore.");
+    });
+  }, [user, active]);
+
+  async function createProfile(e) {
+    e.preventDefault();
+    const clean = name.trim();
+    if (!user || clean.length < 2) return;
+    try {
+      const data = { uid: user.uid, name: clean, avatar: avatar(user.uid), lastSeen: serverTimestamp() };
+      await setDoc(doc(db, "users", user.uid), data);
+      setProfile({ ...data, lastSeen: null });
+      setError("");
+    } catch (err) {
+      console.error(err);
+      setError("تعذر إنشاء الحساب. تحقق من قواعد Firestore.");
+    }
+  }
+
+  async function sendMessage(e) {
+    e.preventDefault();
+    const clean = text.trim();
+    if (!clean || !user || !active) return;
+    setText("");
+    try {
+      await addDoc(collection(db, "chats", makeChatId(user.uid, active.uid), "messages"), {
+        text: clean,
+        senderId: user.uid,
+        receiverId: active.uid,
+        timestamp: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error(err);
+      setText(clean);
+      setError("تعذر إرسال الرسالة.");
+    }
+  }
+
+  if (!ready) return <div className="loading-screen" dir="rtl"><h2>جاري تشغيل {APP_NAME}...</h2></div>;
+
+  if (!profile) return (
+    <div className="profile-screen" dir="rtl">
+      <div className="profile-card">
+        <div className="profile-logo"><MessageCircle size={42} /></div>
+        <h1>مرحبًا بك في {APP_NAME}</h1>
+        <p>اكتب اسمك للبدء.</p>
+        {error && <div className="error-box">{error}</div>}
+        <form onSubmit={createProfile}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="اسمك" maxLength={40} required />
+          <button type="submit">دخول</button>
+        </form>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="simple-app" dir="rtl">
+      <aside className="users-panel">
+        <div className="app-title"><MessageCircle size={28} /> <strong>{APP_NAME}</strong></div>
+        <div className="current-user"><img src={profile.avatar} alt="" /><div><b>{profile.name}</b><small>متصل الآن</small></div></div>
+        <h3>المستخدمون</h3>
+        {users.length === 0 ? <div className="empty-state"><User size={40}/><p>لا يوجد مستخدمون آخرون بعد.</p></div> : users.map((u) => (
+          <button key={u.uid} className={`user-item ${active?.uid === u.uid ? "selected" : ""}`} onClick={() => setActive(u)}>
+            <img src={u.avatar || avatar(u.uid)} alt="" /><div><b>{u.name}</b><small>متصل</small></div>
+          </button>
+        ))}
+      </aside>
+
+      <main className="chat-panel">
+        {!active ? <div className="welcome"><MessageCircle size={80}/><h1>{APP_NAME}</h1><p>اختر مستخدمًا من القائمة لبدء المحادثة.</p>{error && <div className="error-box">{error}</div>}</div> : <>
+          <header className="chat-title"><img src={active.avatar || avatar(active.uid)} alt=""/><div><b>{active.name}</b><small>متصل الآن</small></div></header>
+          <section className="messages-list">
+            {messages.map((m) => <div key={m.id} className={`message-bubble ${m.senderId === user.uid ? "mine" : "other"}`}>{m.text}</div>)}
+          </section>
+          <form className="send-form" onSubmit={sendMessage}><input value={text} onChange={(e) => setText(e.target.value)} placeholder="اكتب رسالة..." maxLength={4000}/><button type="submit"><Send size={20}/></button></form>
+        </>}
+      </main>
+    </div>
+  );
 }
